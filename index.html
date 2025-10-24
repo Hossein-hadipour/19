@@ -1,0 +1,171 @@
+﻿<!doctype html>
+<html lang="fa">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>رانر سه‌بعدی</title>
+  <style>
+    html,body{height:100%;margin:0;font-family:Tahoma;direction:rtl;background:#111}
+    #container{width:100%;height:100%;position:relative;overflow:hidden}
+    canvas{display:block}
+    .hud{position:absolute;left:12px;top:12px;color:#fff;font-size:16px;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,0.4)}
+    .hud .score{font-weight:bold;font-size:18px}
+    .center-ui{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+    .panel{background:rgba(0,0,0,0.6);color:#fff;padding:20px;border-radius:12px;text-align:center}
+    .btn{background:#38bdf8;color:#032;padding:10px 14px;border-radius:8px;cursor:pointer;display:inline-block;margin:4px}
+    .controls{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
+    .touch-btn{width:64px;height:64px;border-radius:12px;background:rgba(255,255,255,0.1);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;border:1px solid rgba(255,255,255,0.2)}
+  </style>
+</head>
+<body>
+  <div id="container">
+    <div class="hud">امتیاز: <span id="score" class="score">0</span></div>
+    <div class="center-ui" id="menu">
+      <div class="panel">
+        <h1>رانر سه‌بعدی</h1>
+        <p>برای شروع روی دکمه بزنید</p>
+        <div id="startBtn" class="btn">شروع</div>
+      </div>
+    </div>
+    <div class="center-ui" id="gameOver" style="display:none">
+      <div class="panel">
+        <h1>باختی!</h1>
+        <p>امتیاز: <span id="finalScore">0</span></p>
+        <div id="restartBtn" class="btn">دوباره</div>
+      </div>
+    </div>
+    <div class="controls" id="touchControls" style="display:none">
+      <div id="leftBtn" class="touch-btn">◀</div>
+      <div id="jumpBtn" class="touch-btn">▲</div>
+      <div id="rightBtn" class="touch-btn">▶</div>
+    </div>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+  <script>
+  let scene,camera,renderer,player,ground;
+  let obstacles=[];
+  let gameRunning=false;
+  let score=0;
+  let speed=0.4; // سرعت کمتر شد
+  let laneX=[-3,0,3];
+  let playerLane=1;
+  let vy=0;
+  let gravity=-0.06;
+  let lastSpawn=0;
+  let spawnInterval=1400;
+  let clock=new THREE.Clock();
+  const scoreEl=document.getElementById('score');
+  const menu=document.getElementById('menu');
+  const gameOverUI=document.getElementById('gameOver');
+  const finalScoreEl=document.getElementById('finalScore');
+  const touchControls=document.getElementById('touchControls');
+  const leftBtn=document.getElementById('leftBtn');
+  const rightBtn=document.getElementById('rightBtn');
+  const jumpBtn=document.getElementById('jumpBtn');
+
+  function init(){
+    scene=new THREE.Scene();
+    camera=new THREE.PerspectiveCamera(60,window.innerWidth/window.innerHeight,0.1,200);
+    camera.position.set(0,6,10);
+    renderer=new THREE.WebGLRenderer({antialias:true});
+    renderer.setSize(window.innerWidth,window.innerHeight);
+    document.getElementById('container').appendChild(renderer.domElement);
+    const hemi=new THREE.HemisphereLight(0xffffff,0x444444,1);
+    scene.add(hemi);
+    ground=new THREE.Mesh(new THREE.PlaneGeometry(50,1000),new THREE.MeshStandardMaterial({color:0x222222}));
+    ground.rotation.x=-Math.PI/2;ground.position.z=-480;
+    scene.add(ground);
+    player=new THREE.Mesh(new THREE.SphereGeometry(0.9,16,16),new THREE.MeshStandardMaterial({color:0xffcc00}));
+    player.position.set(laneX[playerLane],1,2);
+    scene.add(player);
+    window.addEventListener('resize',()=>{
+      camera.aspect=window.innerWidth/window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth,window.innerHeight);
+    });
+  }
+
+  function spawnObstacle(){
+    const lane=Math.floor(Math.random()*3);
+    const geo=new THREE.BoxGeometry(1.6,1.6,1.6);
+    const mat=new THREE.MeshStandardMaterial({color:0xff5566});
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.position.set(laneX[lane],0.8,-50);
+    scene.add(mesh);
+    obstacles.push({mesh,lane,passed:false});
+  }
+
+  function startGame(){
+    obstacles.forEach(o=>scene.remove(o.mesh));obstacles=[];
+    score=0;speed=0.4;playerLane=1;vy=0;gameRunning=true;lastSpawn=performance.now();
+    player.position.set(laneX[playerLane],1,2);
+    menu.style.display='none';gameOverUI.style.display='none';
+    touchControls.style.display=isMobile()? 'flex':'none';
+    clock.start();
+  }
+
+  function endGame(){
+    gameRunning=false;
+    finalScoreEl.innerText=Math.floor(score);
+    gameOverUI.style.display='flex';
+    touchControls.style.display='none';
+  }
+
+  function update(){
+    const dt=clock.getDelta();
+    if(!gameRunning){renderer.render(scene,camera);requestAnimationFrame(update);return;}
+    speed+=dt*0.01;
+    const forward=speed*40*dt;
+    obstacles.forEach(o=>{o.mesh.position.z+=forward;if(o.mesh.position.z>10)scene.remove(o.mesh);});
+    obstacles=obstacles.filter(o=>o.mesh.position.z<=12);
+    player.position.x+=(laneX[playerLane]-player.position.x)*0.3;
+    vy+=gravity;player.position.y+=vy;if(player.position.y<1){player.position.y=1;vy=0;}
+    const playerBox=new THREE.Box3().setFromObject(player);
+    for(let o of obstacles){
+      const obox=new THREE.Box3().setFromObject(o.mesh);
+      if(playerBox.intersectsBox(obox)){endGame();return;}
+      if(!o.passed&&o.mesh.position.z>player.position.z+2){score+=5;o.passed=true;}
+    }
+    const now=performance.now();
+    if(now-lastSpawn>spawnInterval/Math.max(1,speed*0.9)){spawnObstacle();lastSpawn=now;}
+    camera.position.x+=(player.position.x-camera.position.x)*0.08;
+    camera.position.z=player.position.z+8;
+    camera.lookAt(player.position.x,player.position.y,player.position.z-6);
+    scoreEl.innerText=Math.floor(score);
+    renderer.render(scene,camera);
+    requestAnimationFrame(update);
+  }
+
+  // کنترل‌ها
+  window.addEventListener('keydown',e=>{
+    if(!gameRunning&&(e.code==='Space'||e.code==='Enter')){startGame();}
+    if(!gameRunning)return;
+    if(e.code==='ArrowLeft'&&playerLane>0)playerLane--;
+    if(e.code==='ArrowRight'&&playerLane<2)playerLane++;
+    if(e.code==='Space'&&player.position.y<=1.01)vy=0.9;
+  });
+
+  // لمس دکمه‌ها
+  leftBtn.addEventListener('touchstart',()=>{if(gameRunning&&playerLane>0)playerLane--;});
+  rightBtn.addEventListener('touchstart',()=>{if(gameRunning&&playerLane<2)playerLane++;});
+  jumpBtn.addEventListener('touchstart',()=>{if(gameRunning&&player.position.y<=1.01)vy=0.9;});
+
+  // لمس کل صفحه (چپ/راست)
+  document.addEventListener('touchstart',e=>{
+    if(!gameRunning)return;
+    let x=e.touches[0].clientX;
+    if(x<window.innerWidth/2 && playerLane>0)playerLane--;
+    if(x>window.innerWidth/2 && playerLane<2)playerLane++;
+  });
+
+  document.getElementById('startBtn').addEventListener('click',()=>startGame());
+  document.getElementById('restartBtn').addEventListener('click',()=>startGame());
+
+  function isMobile(){return /Mobi|Android/i.test(navigator.userAgent);}
+
+  init();
+  renderer.render(scene,camera);
+  requestAnimationFrame(update);
+  </script>
+</body>
+</html>
